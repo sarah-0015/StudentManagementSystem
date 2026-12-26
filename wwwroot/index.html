@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Student Management System</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>Student Management System</h1>
+
+        <h2>Add / Edit Student</h2>
+
+        <form id="studentForm">
+
+            <input type="hidden" id="studentId">
+
+            <input type="text"
+                   id="name"
+                   placeholder="Student Name"
+                   maxlength="100"
+                   required>
+
+            <input type="email"
+                   id="email"
+                   placeholder="Email Address"
+                   maxlength="100"
+                   required>
+
+            <input type="text"
+                   id="course"
+                   placeholder="Course"
+                   maxlength="100"
+                   required>
+
+            <input type="number"
+                   id="age"
+                   placeholder="Age"
+                   min="1"
+                   max="100"
+                   required>
+
+            <button type="submit" id="saveButton">
+                Save Student
+            </button>
+
+            <button type="button"
+                    id="cancelButton"
+                    onclick="resetForm()">
+                Cancel
+            </button>
+
+        </form>
+
+        <p id="message" role="status"></p>
+
+        <h2>Student List</h2>
+
+        <div class="table-wrapper">
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Course</th>
+                        <th>Age</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+
+                <tbody id="studentTable">
+                </tbody>
+
+            </table>
+        </div>
+
+    </div>
+
+    <script src="script.js"></script>
+
+</body>
+</html>
