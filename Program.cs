@@ -1,130 +1,157 @@
 using Microsoft.Data.SqlClient;
+using System.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
 var app = builder.Build();
 
-// Database connection
 string connectionString =
-    builder.Configuration.GetConnectionString("DefaultConnection")!;
+    builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException(
+        "Database connection string is missing.");
 
-// Serve HTML, CSS and JavaScript files
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-
-// 1. VIEW ALL STUDENTS
+// GET ALL STUDENTS
 app.MapGet("/students", async () =>
 {
-    List<Student> students = new List<Student>();
+    var students = new List<Student>();
 
-    using SqlConnection con = new SqlConnection(connectionString);
+    using var con = new SqlConnection(connectionString);
 
     await con.OpenAsync();
 
-    string query = "SELECT * FROM Students";
+    string query = "SELECT * FROM Students ORDER BY Id DESC";
 
-    using SqlCommand cmd = new SqlCommand(query, con);
+    using var cmd = new SqlCommand(query, con);
 
-    using SqlDataReader reader = await cmd.ExecuteReaderAsync();
+    using var reader = await cmd.ExecuteReaderAsync();
 
     while (await reader.ReadAsync())
     {
-        Student s = new Student();
-
-        s.Id = reader.GetInt32(0);
-        s.Name = reader.GetString(1);
-        s.Email = reader.GetString(2);
-        s.Course = reader.GetString(3);
-        s.Age = reader.GetInt32(4);
-
-        students.Add(s);
+        students.Add(new Student
+        {
+            Id = reader.GetInt32(reader.GetOrdinal("Id")),
+            Name = reader.GetString(reader.GetOrdinal("Name")),
+            Email = reader.GetString(reader.GetOrdinal("Email")),
+            Course = reader.GetString(reader.GetOrdinal("Course")),
+            Age = reader.GetInt32(reader.GetOrdinal("Age"))
+        });
     }
 
     return Results.Ok(students);
 });
 
-
-// 2. ADD STUDENT
+// ADD STUDENT
 app.MapPost("/students", async (Student student) =>
 {
-    using SqlConnection con = new SqlConnection(connectionString);
+    if (!IsValid(student))
+        return Results.BadRequest("Enter valid student details.");
+
+    using var con = new SqlConnection(connectionString);
 
     await con.OpenAsync();
 
-    string query = @"INSERT INTO Students (Name, Email, Course, Age)
-                     VALUES (@Name, @Email, @Course, @Age)";
+    string query = @"
+        INSERT INTO Students (Name, Email, Course, Age)
+        OUTPUT INSERTED.Id
+        VALUES (@Name, @Email, @Course, @Age)";
 
-    using SqlCommand cmd = new SqlCommand(query, con);
+    using var cmd = new SqlCommand(query, con);
 
-    cmd.Parameters.AddWithValue("@Name", student.Name);
-    cmd.Parameters.AddWithValue("@Email", student.Email);
-    cmd.Parameters.AddWithValue("@Course", student.Course);
-    cmd.Parameters.AddWithValue("@Age", student.Age);
+    AddStudentParameters(cmd, student);
 
-    await cmd.ExecuteNonQueryAsync();
+    student.Id = Convert.ToInt32(await cmd.ExecuteScalarAsync());
 
-    return Results.Ok("Student added successfully.");
+    return Results.Created($"/students/{student.Id}", student);
 });
 
-
-// 3. UPDATE STUDENT
-app.MapPut("/students/{id}", async (int id, Student student) =>
+// UPDATE STUDENT
+app.MapPut("/students/{id:int}", async (int id, Student student) =>
 {
-    using SqlConnection con = new SqlConnection(connectionString);
+    if (!IsValid(student))
+        return Results.BadRequest("Enter valid student details.");
+
+    using var con = new SqlConnection(connectionString);
 
     await con.OpenAsync();
 
-    string query = @"UPDATE Students
-                     SET Name = @Name,
-                         Email = @Email,
-                         Course = @Course,
-                         Age = @Age
-                     WHERE Id = @Id";
+    string query = @"
+        UPDATE Students
+        SET Name = @Name,
+            Email = @Email,
+            Course = @Course,
+            Age = @Age
+        WHERE Id = @Id";
 
-    using SqlCommand cmd = new SqlCommand(query, con);
+    using var cmd = new SqlCommand(query, con);
 
-    cmd.Parameters.AddWithValue("@Id", id);
-    cmd.Parameters.AddWithValue("@Name", student.Name);
-    cmd.Parameters.AddWithValue("@Email", student.Email);
-    cmd.Parameters.AddWithValue("@Course", student.Course);
-    cmd.Parameters.AddWithValue("@Age", student.Age);
+    cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
 
-    int result = await cmd.ExecuteNonQueryAsync();
+    AddStudentParameters(cmd, student);
 
-    if (result == 0)
-        return Results.NotFound("Student not found.");
+    int rows = await cmd.ExecuteNonQueryAsync();
 
-    return Results.Ok("Student updated successfully.");
+    if (rows == 0)
+        return Results.NotFound();
+
+    return Results.Ok("Student updated successfully");
 });
 
-
-// 4. DELETE STUDENT
-app.MapDelete("/students/{id}", async (int id) =>
+// DELETE STUDENT
+app.MapDelete("/students/{id:int}", async (int id) =>
 {
-    using SqlConnection con = new SqlConnection(connectionString);
+    using var con = new SqlConnection(connectionString);
 
     await con.OpenAsync();
 
     string query = "DELETE FROM Students WHERE Id = @Id";
 
-    using SqlCommand cmd = new SqlCommand(query, con);
+    using var cmd = new SqlCommand(query, con);
 
-    cmd.Parameters.AddWithValue("@Id", id);
+    cmd.Parameters.Add("@Id", SqlDbType.Int).Value = id;
 
-    int result = await cmd.ExecuteNonQueryAsync();
+    int rows = await cmd.ExecuteNonQueryAsync();
 
-    if (result == 0)
-        return Results.NotFound("Student not found.");
+    if (rows == 0)
+        return Results.NotFound();
 
-    return Results.Ok("Student deleted successfully.");
+    return Results.Ok("Student deleted successfully");
 });
-
 
 app.Run();
 
+static bool IsValid(Student student)
+{
+    return !string.IsNullOrWhiteSpace(student.Name)
+        && student.Name.Length <= 100
+        && !string.IsNullOrWhiteSpace(student.Email)
+        && student.Email.Length <= 100
+        && System.Net.Mail.MailAddress.TryCreate(
+            student.Email, out var email)
+        && email.Address == student.Email
+        && !string.IsNullOrWhiteSpace(student.Course)
+        && student.Course.Length <= 100
+        && student.Age >= 1
+        && student.Age <= 100;
+}
 
-// STUDENT CLASS
+static void AddStudentParameters(SqlCommand cmd, Student student)
+{
+    cmd.Parameters.Add("@Name", SqlDbType.NVarChar, 100)
+        .Value = student.Name.Trim();
+
+    cmd.Parameters.Add("@Email", SqlDbType.NVarChar, 100)
+        .Value = student.Email.Trim();
+
+    cmd.Parameters.Add("@Course", SqlDbType.NVarChar, 100)
+        .Value = student.Course.Trim();
+
+    cmd.Parameters.Add("@Age", SqlDbType.Int)
+        .Value = student.Age;
+}
+
 public class Student
 {
     public int Id { get; set; }
